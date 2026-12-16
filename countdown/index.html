@@ -13,9 +13,9 @@
   @media (prefers-color-scheme: dark) {
     :root { --bg: #111111; --fg: #ececea; --dim: #777773; }
   }
-  html, body { height: 100%; margin: 0; }
+  html, body { height: 100%; margin: 0; overscroll-behavior: none; }
   body {
-    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: none;
     background: var(--bg); color: var(--fg);
     display: flex; align-items: center; justify-content: center;
     font-family: "Spectral", Georgia, "Times New Roman", serif;
@@ -50,7 +50,7 @@
     <div id="clock"><span id="main"></span><small id="sub"></small></div>
     <div id="hint"><span id="hintText"></span></div>
   </div>
-  <a id="gh" tabindex="-1" href="https://github.com/Happy7q233/H7-Tools" target="_blank" rel="noopener" aria-label="GitHub repository">
+  <a id="gh" tabindex="-1" href="https://github.com/Happy7q233/Happy7q233.github.io" target="_blank" rel="noopener" aria-label="GitHub repository">
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
   </a>
   <a id="menu" tabindex="-1" href="../" aria-label="Back to menu">
@@ -265,7 +265,58 @@
     mode = mode === "exam" ? "timer" : "exam";   // typed time is kept
     render();
   }
-  elHintText.addEventListener("click", toggleMode);
+  elHintText.addEventListener("click", function () {
+    if (Date.now() - lastSwipe < 400) return;     // ignore the click that can follow a swipe
+    toggleMode();
+  });
+
+  // ---------- touch devices: swipe left/right to set the time, tap the number to start ----------
+  var isTouch = !!(window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches);
+  var STEP_PX = 28;                 // finger travel (sideways) per step
+  var MAX_SECS = 359999;            // 99:59:59
+  var touchX = null, touchT = 0, acc = 0, vel = 0, lastSwipe = 0;
+
+  function nudge(dir, mult) {       // seconds in 5s steps below a minute, then whole minutes
+    var s = parseHms(digits);
+    if (dir > 0) s += s < 60 ? 5 : 60 * mult;
+    else s -= s > 60 ? 60 * mult : 5;
+    s = Math.max(0, Math.min(s, MAX_SECS));
+    var n = Math.floor(s / 3600) * 10000 + Math.floor((s % 3600) / 60) * 100 + s % 60;
+    digits = n ? String(n) : "";    // same digit string the keyboard would build
+  }
+
+  if (isTouch) {
+    document.addEventListener("touchstart", function (e) {
+      touchX = e.touches.length === 1 ? e.touches[0].clientX : null;
+      touchT = e.timeStamp; acc = 0; vel = 0;
+    }, { passive: true });
+
+    document.addEventListener("touchmove", function (e) {
+      if (state !== "setup" || touchX === null) return;
+      e.preventDefault();                                   // no page scroll or back-swipe while setting time
+      var x = e.touches[0].clientX, dx = touchX - x;        // finger left = positive = more time
+      var dt = Math.max(1, e.timeStamp - touchT);
+      vel = 0.6 * vel + 0.4 * Math.abs(dx) / dt;            // px per ms, smoothed
+      touchX = x; touchT = e.timeStamp; acc += dx;
+      var steps = Math.trunc(acc / STEP_PX);
+      if (steps) {
+        acc -= steps * STEP_PX;
+        var mult = vel > 1.5 ? 10 : vel > 0.7 ? 5 : 1;      // quick flicks jump further
+        for (var i = 0; i < Math.abs(steps); i++) nudge(steps > 0 ? 1 : -1, mult);
+        lastSwipe = Date.now();
+        render();
+      }
+    }, { passive: false });
+
+    document.addEventListener("touchend", function () { touchX = null; }, { passive: true });
+
+    // tap the number to start, or to resume when paused
+    document.getElementById("clock").addEventListener("click", function () {
+      if (Date.now() - lastSwipe < 400) return;
+      if (state === "setup") start();
+      else if (state === "paused") resume();
+    });
+  }
 
   // ---------- input ----------
   document.addEventListener("keydown", function (e) {
